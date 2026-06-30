@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ekp 项目 · 标准知识库分层架构拆解</title>
+<style>
+  :root{
+    --c1:#1e3a5f; --c2:#2d6a9f; --c3:#3a7bd5; --accent:#e8743b;
+    --bg:#f5f7fa; --card:#ffffff; --border:#d9e1ec; --text:#1f2937; --muted:#5b6b7d;
+    --tag-std:#6b8e9e; --tag-ekp:#e8743b; --pass:#2e7d52; --warn:#c0392b;
+  }
+  *{box-sizing:border-box}
+  body{font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:var(--bg);color:var(--text);line-height:1.6}
+  .wrap{max-width:1280px;margin:0 auto;padding:32px 24px 80px}
+  h1{font-size:28px;color:var(--c1);margin:0 0 6px;border-left:6px solid var(--accent);padding-left:14px}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 8px;padding-left:20px}
+  .meta{color:var(--muted);font-size:12px;padding-left:20px;margin-bottom:28px}
+  h2{font-size:22px;color:var(--c1);margin:42px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--border);display:flex;align-items:center;gap:10px}
+  h2 .ln{display:inline-block;width:30px;height:30px;background:var(--c2);color:#fff;border-radius:6px;text-align:center;line-height:30px;font-size:15px}
+  h3{font-size:17px;color:var(--c2);margin:22px 0 10px}
+  .lead{background:#eef4fb;border-left:4px solid var(--c2);padding:14px 18px;border-radius:6px;margin:14px 0 20px;font-size:14px}
+  .lead b{color:var(--c1)}
+
+  /* ===== 总架构图 (visual) ===== */
+  .arch{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:24px;margin:8px 0 6px}
+  .arch-flow{display:flex;flex-direction:column;gap:10px;position:relative}
+  .layer{display:flex;align-items:stretch;gap:0;border-radius:8px;overflow:hidden;border:1px solid var(--border)}
+  .layer .lbl{width:200px;flex-shrink:0;padding:12px 14px;color:#fff;display:flex;flex-direction:column;justify-content:center}
+  .layer .lbl .n{font-size:11px;opacity:.85;letter-spacing:1px}
+  .layer .lbl .t{font-size:15px;font-weight:600}
+  .layer .body{flex:1;padding:10px 14px;background:#fbfcfe;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .chip{background:#fff;border:1px solid var(--border);border-radius:5px;padding:4px 9px;font-size:12px;color:var(--text);white-space:nowrap}
+  .chip.ekp{border-color:var(--tag-ekp);color:var(--tag-ekp);background:#fff3ec}
+  .arrow-down{text-align:center;color:var(--c2);font-size:18px;line-height:1;margin:-2px 0;font-weight:bold}
+  .L1 .lbl{background:#34495e}
+  .L2 .lbl{background:#16a085}
+  .L3 .lbl{background:#2980b9}
+  .L4 .lbl{background:#8e44ad}
+  .L5 .lbl{background:#c0392b}
+  .L6 .lbl{background:#d35400}
+  .L7 .lbl{background:#2c3e50}
+  .L8 .lbl{background:#1abc9c}
+  .L9 .lbl{background:#7f8c8d}
+  .crosscut{margin-top:16px;border:2px dashed var(--accent);border-radius:8px;padding:12px 16px;background:#fffaf5}
+  .crosscut .ct{color:var(--accent);font-weight:600;font-size:14px;margin-bottom:4px}
+  .legend{display:flex;gap:20px;margin-top:14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:12px;height:12px;border-radius:3px;display:inline-block}
+
+  /* ASCII 图 */
+  pre.ascii{background:#1e2933;color:#d6e2ea;border-radius:8px;padding:18px;overflow:auto;font-family:"Consolas","SF Mono",monospace;font-size:12.5px;line-height:1.5}
+  pre.ascii .h{color:#ffd479}
+
+  /* tables */
+  table{width:100%;border-collapse:collapse;margin:10px 0 18px;background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:13.5px}
+  th{background:var(--c1);color:#fff;text-align:left;padding:10px 12px;font-weight:600}
+  td{padding:9px 12px;border-top:1px solid var(--border);vertical-align:top}
+  tr:nth-child(even) td{background:#f8fafd}
+  td code, .body code{background:#eef2f6;padding:1px 6px;border-radius:3px;font-family:"Consolas",monospace;font-size:12.5px;color:#b03a2e}
+  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;font-weight:600;margin-left:4px}
+  .tag.std{background:#e3edf1;color:var(--tag-std)}
+  .tag.ekp{background:#fde9dd;color:var(--tag-ekp)}
+  .feat{background:#fff8f3;border:1px solid #f3d9c6;border-left:4px solid var(--tag-ekp);padding:10px 14px;border-radius:6px;margin:8px 0;font-size:13.5px}
+  .feat b{color:var(--tag-ekp)}
+  .insight{background:#f0f7ff;border:1px solid #cfe0f5;border-left:5px solid var(--c2);padding:16px 20px;border-radius:8px;margin:18px 0}
+  .insight .ih{color:var(--c2);font-weight:700;margin-bottom:6px;font-size:14px}
+  .footer{margin-top:40px;padding-top:18px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>ekp 项目 · 标准知识库分层架构拆解</h1>
+<p class="sub">按标准知识库软件分层架构切分 · 基于真实代码核实</p>
+<p class="meta">生成日期：2026-06-25 ｜ 数据源：ekp source repo (Build 59)</p>
+
+<div class="lead">
+  上一轮按<b>功能域</b>切（Search / Ingest / Ontology / Media），这一轮按<b>标准知识库分层架构</b>切——两种切法正交。功能域告诉你"能做什么"，分层架构告诉你"数据怎么流、各层职责边界在哪"。每层标注
+  <span class="tag std">标配</span>=标准知识库通用能力；
+  <span class="tag ekp">ekp 特色</span>=差异化设计。
+</div>
+
+<!-- ===================== 1. 总架构图 ===================== -->
+<h2><span class="ln">1</span>总架构图</h2>
+<p class="sub">ekp 九层分层架构 · 含两条贯穿全局的设计主线</p>
+
+<div class="arch">
+  <div class="arch-flow">
+
+    <div class="layer L1">
+      <div class="lbl"><span class="n">LAYER 1</span><span class="t">接入 / Connector</span></div>
+      <div class="body">
+        <span class="chip">HTTP 上传网关</span>
+        <span class="chip">KMVerse 连接器</span>
+        <span class="chip">Web scraper</span>
+        <span class="chip">Agent / MCP 入口</span>
+      </div>
+    </div>
+    <div class="arrow-down">▼ documents 表 (parse_status=pending) + Kafka 事件</div>
+
+    <div class="layer L2">
+      <div class="lbl"><span class="n">LAYER 2</span><span class="t">摄入与解析</span></div>
+      <div class="body">
+        <span class="chip">Claim-check worker</span>
+        <span class="chip">ParserRegistry</span>
+        <span class="chip">原生结构化解析</span>
+        <span class="chip">Tika OCR</span>
+        <span class="chip">Office→PDF</span>
+        <span class="chip ekp">三 lane 路由 small/large/media</span>
+      </div>
+    </div>
+    <div class="arrow-down">▼ sections + body_hash → MinIO(大) / PG(≤64KB)</div>
+
+    <div class="layer L3">
+      <div class="lbl"><span class="n">LAYER 3</span><span class="t">富化 / 处理</span></div>
+      <div class="body">
+        <span class="chip">Structured / Legacy chunker</span>
+        <span class="chip">BGE-M3 embed (dense+sparse)</span>
+        <span class="chip">Tag 抽取</span>
+        <span class="chip">Concept 抽取</span>
+        <span class="chip">Summarization</span>
+        <span class="chip">Dedup</span>
+        <span class="chip ekp">sheet dense-reduction</span>
+      </div>
+    </div>
+    <div class="arrow-down">▼ chunks (+embedding + figure_asset_id)</div>
+
+    <div class="layer L4">
+      <div class="lbl"><span class="n">LAYER 4</span><span class="t">存储与索引</span></div>
+      <div class="body">
+        <span class="chip">Postgres (~90 表)</span>
+        <span class="chip">Milvus (ekp_chunks HNSW+sparse)</span>
+        <span class="chip">OpenSearch (BM25 + IK)</span>
+        <span class="chip">MinIO</span>
+        <span class="chip">Redis</span>
+        <span class="chip">Redpanda (Kafka)</span>
+        <span class="chip ekp">RBAC 字段下沉向量库</span>
+      </div>
+    </div>
+    <div class="arrow-down">▲ /search (zone_ids / classification filter 在此生效)</div>
+
+    <div class="layer L5">
+      <div class="lbl"><span class="n">LAYER 5</span><span class="t">检索 / 召回</span></div>
+      <div class="body">
+        <span class="chip">Hybrid 主搜索管线</span>
+        <span class="chip">RRF 融合</span>
+        <span class="chip">Reranker</span>
+        <span class="chip">意图路由</span>
+        <span class="chip">Graph boost</span>
+        <span class="chip">Concept matcher</span>
+        <span class="chip">RAG SSE 问答</span>
+        <span class="chip ekp">双层 RRF</span>
+      </div>
+    </div>
+    <div class="arrow-down">▼ top_k results (+ figure 签名缩略图 join)</div>
+
+    <div class="layer L6">
+      <div class="lbl"><span class="n">LAYER 6</span><span class="t">多模态</span></div>
+      <div class="body">
+        <span class="chip">WhisperX ASR</span>
+        <span class="chip">Diarization</span>
+        <span class="chip">OCR fallback</span>
+        <span class="chip">Figure 抽取 (Build 55)</span>
+        <span class="chip">HLS 打包</span>
+        <span class="chip">媒体 RBAC</span>
+        <span class="chip ekp">figure 抽取闭环</span>
+      </div>
+    </div>
+
+    <div class="layer L7">
+      <div class="lbl"><span class="n">LAYER 7</span><span class="t">应用 / BFF</span></div>
+      <div class="body">
+        <span class="chip">路由聚合 (~40 模块)</span>
+        <span class="chip">Search 代理</span>
+        <span class="chip">RAG 流式 SSE</span>
+        <span class="chip">Conversations</span>
+        <span class="chip">JWT 中间件</span>
+        <span class="chip">ekp-ui (Vite+React)</span>
+        <span class="chip ekp">三轨 RBAC scope 装配</span>
+      </div>
+    </div>
+
+    <div class="layer L9">
+      <div class="lbl"><span class="n">LAYER 9</span><span class="t">基础设施与可观测</span></div>
+      <div class="body">
+        <span class="chip">结构化日志</span>
+        <span class="chip">ext.call 外部调用日志</span>
+        <span class="chip">request_id / kafka_scope</span>
+        <span class="chip">健康探针</span>
+        <span class="chip">重试 3 + DLQ</span>
+        <span class="chip">熔断</span>
+        <span class="chip">LLM 遥测</span>
+        <span class="chip">k8s media-worker GPU</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="crosscut">
+    <div class="ct">⚡ 横切层 · 第 8 层 治理（Governance）—— 贯穿所有层</div>
+    <span class="chip ekp">RBAC 三维 (system×zone×class)</span>
+    <span class="chip">文档可见性</span>
+    <span class="chip">本体 / 知识图谱 (SKOS)</span>
+    <span class="chip">Tag 体系投影</span>
+    <span class="chip ekp">配置单一真相源 manifest 热推</span>
+    <span class="chip">审计 AuditEntry</span>
+    <span class="chip">服务间 HMAC 鉴权</span>
+    <div style="margin-top:8px;font-size:12px;color:var(--muted)">↓ scope 装配下推召回层 ｜ ↑ 3 个 consumer 失效缓存 / 重投影</div>
+  </div>
+
+  <div class="legend">
+    <span><span class="dot" style="background:#34495e"></span>同步 BFF 平面 (ekp-api, HTTP)</span>
+    <span><span class="dot" style="background:#16a085"></span>异步事件平面 (ekp-ai consumers, Kafka)</span>
+    <span><span class="dot" style="background:var(--accent)"></span>ekp 差异化特色</span>
+  </div>
+</div>
+
+<!-- ===================== 2. 整体架构图绘制 ===================== -->
+<h2><span class="ln">2</span>整体架构图（数据流绘制）</h2>
+<p class="sub">跨层数据流总图 · 同一 ingestion 事实在两个平面流转</p>
+<pre class="ascii"><span class="h">                        ┌─────────────────────────────────────────────────────┐</span>
+   第1层 接入/Connector  │ HTTP upload  │  KMVerse conn  │  Web scraper  │ Agent/MCP │
+<span class="h">                        └──────────┬──────────────────────────────────────────┘</span>
+                                   │ documents 表 (parse_status=pending) + Kafka 事件
+                                   ▼
+   ┌───────────────────────────────────────────────────────────────────────────────┐
+   │ 第8层 治理(横切)  RBAC(system×zone×class) │ Ontology │ Config manifest │ Audit │
+   │                   ↓ scope 装配下推召回层   ↑ 3 consumer 失效缓存/重投影         │
+   └───────────────────────────────────────────────────────────────────────────────┘
+                                   │ document.{uploaded,imported,ingest.small/large/media}
+                                   ▼
+   第2层 摄入解析     claim-check worker ── Redis锁 ── 下载二进制 ── ParserRegistry
+                        │  Tika OCR / unoserver / 原生结构化解析  │  M9 守卫/TerminalIngest
+                        ▼  sections + body_hash → MinIO(大)/PG(≤64KB)
+   第3层 富化处理      chunker(legacy/structured) → BGE-M3 embed(dense+sparse)
+                        ├→ tag_extraction  ├→ concept_extraction  ├→ summarization  ├→ dedup
+                        ▼  chunks(+embedding) + figure_asset_id
+   第4层 存储索引      ┌─── Milvus (ekp_chunks: HNSW+sparse, zone_id/class 字段) ───┐
+   (RBAC 下推到此)     └─── OpenSearch (ekp_documents BM25 + ekp_community/suggest) ─┘
+                        + Postgres(90表) + MinIO + Redis(缓存/锁/reindex队列)
+                        ▲
+                        │ /search  (zone_ids/classification filter 在此生效)
+   第5层 检索召回      query→embed→[Milvus hybrid(内RRF) ‖ OpenSearch BM25]→外层RRF
+                        →去重→hydrate→graph_boost→concept_match→rerank→top_k
+                        │  + 意图路由(zone/boost/multi) + RAG SSE answer(graph prelude)
+   第6层 多模态        media lane → WhisperX ASR(幻觉阈值) → diarization → MediaChunk
+                        (并行) figure 抽取(pypdfium2) → MinIO PNG → chunk join figure_id
+                        ▼
+   第7层 BFF           UI → ekp-api [JWT鉴权 → RBAC scope三轨装配(contentZones+
+                        __everyone__ / graph_zone_ids / routed userZones)] → ekp-ai
+                        → 回流 figure 签名缩略图 join + admin 正文剥离 + 缓存 → UI
+                        ▲
+   第9层 基础设施可观测 ext.call 统一外部调用日志(500ms升WARN) │ request_id/kafka_scope 关联
+                        health(embedding+Milvus / DB+Kafka硬依赖) │ 重试3+DLQ │ 熔断 │ k8s media-worker GPU</pre>
+
+<div class="insight">
+  <div class="ih">★ 两条贯穿全局的设计主线</div>
+  <p style="margin:6px 0"><b>① RBAC 渗透</b>——不是某一层功能，而是从 BFF 装配 scope（第7层）→ 下推召回 filter（第4/5层）→ 渗入向量库 schema 字段（第4层）→ 连 clip 都继承父 asset 的 zone_id（第6层）。这条"安全纵深"链是 ekp 区别于"检索后过滤"型知识库的核心设计。</p>
+  <p style="margin:6px 0"><b>② 双平面事件驱动</b>——同步 BFF 平面（ekp-api HTTP）与异步事件平面（ekp-ai Kafka consumers）通过 claim-check + Kafka 事件解耦，同一 ingestion 事实在两平面流转，由 <code>document.processed</code> / <code>document.dlq</code> 回执缝合。重计算不阻塞 HTTP，但引入一致性窗口（草稿态停于 parsed、发布态才 <code>_windowed_index</code>）。</p>
+</div>
+
+<!-- ===================== 分层详述 ===================== -->
+<h2><span class="ln">3</span>分层详述</h2>
+
+<h3>第 1 层 · 接入 / Connector 层（Ingestion Front Door）</h3>
+<p class="sub">职责：把外部知识源接入系统，统一成 ekp 内部文档事件。</p>
+<table>
+  <tr><th>组件</th><th>文件</th><th>说明</th></tr>
+  <tr><td>HTTP 上传网关</td><td><code>ekp-api/src/routes/upload.routes.ts</code></td><td>busboy 流式直传 MinIO，边传边算 md5/魔数，内容寻址 promote</td></tr>
+  <tr><td>KMVerse 连接器</td><td><code>modules/connectors.ts</code> + <code>connectors/kmverse/</code></td><td>拉 Lenovo 内部 KB，<code>source=kmverse</code>，<code>storage_mode=reference_only</code></td></tr>
+  <tr><td>Web scraper</td><td><code>connectors/web/sync.ts</code></td><td>seed-url 爬取，Build 26</td></tr>
+  <tr><td>连接器编排</td><td><code>ConnectorPendingPollerJob</code>, <code>ConnectorRunRetentionJob</code></td><td>仅 scheduler 角色实例跑</td></tr>
+  <tr><td>Agent / MCP 入口</td><td><code>routes/agent.routes.ts</code>, <code>mcp/</code></td><td><code>ekp_app_*</code> app-key 专用，走 <code>/agent/v1</code>,<code>/mcp/v1</code></td></tr>
+</table>
+<div class="feat"><b>数据流：</b>上传/连接器 → <code>documents</code> 表落库 <code>parse_status=pending</code> → 发 Kafka <code>document.uploaded/imported</code>。</div>
+<div class="feat"><span class="tag ekp">ekp 特色</span> claim-check 模式：事件只带 <code>binaryUri</code>，worker 自取二进制自解析（<code>document_consumer.py</code>），解耦传输与解析；连接器用 <code>reference_only</code> 不复制原始字节。</div>
+
+<h3>第 2 层 · 摄入与解析层（Ingest & Parse）</h3>
+<p class="sub">职责：把二进制解析成结构化文本/sections，供切块。</p>
+<table>
+  <tr><th>组件</th><th>文件</th><th>说明</th></tr>
+  <tr><td>Claim-check worker</td><td><code>consumers/document_consumer.py</code></td><td><code>_is_claim_check</code> 路由，<code>_parse_binary</code> 分派</td></tr>
+  <tr><td>解析注册表</td><td><code>services/parsing/registry.py</code></td><td>按扩展名/MIME 路由解析器</td></tr>
+  <tr><td>原生结构化解析器</td><td><code>parsing/{pdf,docx,pptx,xlsx,html,markdown,csv}.py</code></td><td>产出 <code>DocumentSection</code> 树</td></tr>
+  <tr><td>Tika OCR</td><td><code>parsing/tika_parser.py</code></td><td>legacy Office/图片/扫描 PDF 兜底，带熔断器</td></tr>
+  <tr><td>Office→PDF 预渲染</td><td><code>office_render_consumer.py</code> + unoserver</td><td>预览用 PDF 缓存，非摄入主路径</td></tr>
+  <tr><td>大小守卫</td><td><code>registry.py</code> M9 守卫 + <code>_TerminalIngestError</code></td><td>&gt;200MB/zip-bomb/cell 超限即终结</td></tr>
+  <tr><td>Lane 路由</td><td><code>config.py</code></td><td><code>document.ingest.{small,large,media}</code> 三 lane，各自超时</td></tr>
+</table>
+<div class="feat"><b>数据流：</b>Kafka 事件 → Redis per-doc 锁 → 下载二进制 → 解析 → body_hash → sections/body 落 MinIO(大)/inline Postgres(≤64KB) → 发 <code>document.processed</code> 回执 / 草稿态停于 parsed。</div>
+<div class="feat"><span class="tag ekp">ekp 特色</span> 三 lane 隔离（small/large/media 独立 consumer group + 超时），media lane 专用 group 防 Whisper GPU 阻塞文本；hash 门跳过重嵌仅刷新元数据。</div>
+
+<h3>第 3 层 · 富化 / 处理层（Enrichment）</h3>
+<p class="sub">职责：切块、向量化、抽 tag/concept/摘要、去重——把文本变成可检索可推理的富 chunk。</p>
+<table>
+  <tr><th>组件</th><th>文件</th><th>说明</th></tr>
+  <tr><td>Legacy chunker</td><td><code>services/chunking.py</code></td><td>递归文本切分 1000/200 char，CJK 句号断点</td></tr>
+  <tr><td>Structured chunker</td><td><code>services/structured_chunking.py</code></td><td>基于 section 树，token 预算，breadcrumb，sheet dense-reduction</td></tr>
+  <tr><td>嵌入</td><td><code>services/embedding.py</code></td><td>BGE-M3 dense(1024)+sparse，fp16</td></tr>
+  <tr><td>Tag 抽取</td><td><code>services/tag_extraction.py</code> + consumer</td><td>LLM 抽签，强制复用已批准 tag</td></tr>
+  <tr><td>Concept 抽取</td><td><code>services/concept_extraction.py</code></td><td>两遍 LLM：concept+tag，再 relationship</td></tr>
+  <tr><td>Concept 解析</td><td><code>services/concept_resolver.py</code></td><td>chunk 粒度 substring trie → embed fallback</td></tr>
+  <tr><td>摘要</td><td><code>services/summarization.py</code> + consumer</td><td>map-reduce 全文摘要，幂等</td></tr>
+  <tr><td>去重</td><td><code>_run_intake_dedup</code>, <code>dedup-scheduled-scan.job</code></td><td>lexical floor + ad-hoc embed 近重复</td></tr>
+</table>
+<div class="feat"><b>数据流：</b>sections → chunker → chunks(+embedding) → 双写 Milvus+OpenSearch；并行发 <code>document.extract.tags/ontology</code>、<code>document.summarize</code>。</div>
+<div class="feat"><span class="tag ekp">ekp 特色</span> structured chunker 的 sheet dense-reduction（&gt;4 chunk 合成 1 个 dense schema+sample chunk，其余行仅 BM25 不嵌入）；concept_resolver 双通道（trie 精确 + embed 语义回退）。</div>
+
+<h3>第 4 层 · 存储与索引层（Storage & Index）</h3>
+<p class="sub">职责：持久化文档、向量、全文索引、对象、缓存。</p>
+<table>
+  <tr><th>组件</th><th>文件</th><th>说明</th></tr>
+  <tr><td>关系库 Postgres</td><td><code>ekp-api/db/init.sql</code> + migrations</td><td>~90 表，documents/ontology/tags/media/community/治理/可观测/配置</td></tr>
+  <tr><td>向量库 Milvus</td><td><code>services/milvus.py</code></td><td><code>ekp_chunks</code> collection，HNSW COSINE dense + SPARSE_INVERTED sparse，含 zone_id/classification 字段</td></tr>
+  <tr><td>全文索引 OpenSearch</td><td><code>services/opensearch.py</code></td><td><code>ekp_documents</code> BM25，IK 中文分词，<code>ekp-community</code>/<code>ekp_suggest</code> 独立索引</td></tr>
+  <tr><td>对象存储 MinIO</td><td><code>docker-compose.yml</code></td><td>原始二进制/sections/body/figure PNG/rendered PDF</td></tr>
+  <tr><td>缓存 Redis</td><td>:6379 AOF</td><td>search/home/KPI 缓存、分布式锁、reindex 队列</td></tr>
+  <tr><td>消息 Redpanda</td><td>:9092</td><td>Kafka 兼容，<code>kafka_batch_max_bytes=10MB</code> 防大事件丢</td></tr>
+</table>
+<div class="feat"><b>数据流：</b>chunks → Milvus(dense+sparse+payload) + OpenSearch(BM25 doc)；元数据回写 Postgres。</div>
+<div class="feat"><span class="tag ekp">ekp 特色</span> <b>RBAC 字段下沉到向量库</b>：Milvus schema 含 <code>zone_id</code>/<code>classification_level</code> 字段，召回时直接 filter，而非应用层后置过滤——安全下推到存储层。</div>
+
+<h3>第 5 层 · 检索 / 召回层（Retrieval）</h3>
+<p class="sub">职责：hybrid 召回、融合、重排、路由、RAG 问答。</p>
+<table>
+  <tr><th>组件</th><th>文件</th><th>说明</th></tr>
+  <tr><td>主搜索管线</td><td><code>api/search.py</code></td><td>negation→embed→双源并行→RRF→去重→hydrate→后置过滤→graph boost→rerank</td></tr>
+  <tr><td>RRF 融合</td><td><code>services/fusion.py</code></td><td>score=Σ w/(k+rank+1)，盖 semantic/bm25 印章，k=60</td></tr>
+  <tr><td>Reranker</td><td><code>services/reranker.py</code></td><td>Cohere/BGE cross-encoder/Noop 三实现，可用时跳过 RRF 质量门</td></tr>
+  <tr><td>意图路由</td><td><code>internal_routing.py</code> + <code>search.service.ts</code></td><td>Tier1 规则→Tier2 top-K dense 投票→zone/boost/multi 三路由</td></tr>
+  <tr><td>Graph boost</td><td><code>services/graph_boost.py</code></td><td>六步 BFS，三增量 boost，默认 OFF dark launch</td></tr>
+  <tr><td>Concept matcher</td><td><code>services/concept_matcher.py</code></td><td>查询侧 BGE cosine(0.7)+fuzzy(0.3) 融合 anchor</td></tr>
+  <tr><td>RAG 问答</td><td><code>api/search_answer.py</code> + <code>graph_context_builder.py</code></td><td>SSE 流式，graph prelude + citation</td></tr>
+  <tr><td>社区 / 建议 / 否定词</td><td><code>search_community.py</code>, <code>suggest.py</code>, <code>negation.py</code></td><td>独立索引纯 BM25；completion suggester；排除短语降权</td></tr>
+</table>
+<div class="feat"><span class="tag ekp">ekp 特色</span> <b>双层 RRF</b>（Milvus 内 RRFRanker 融 dense/sparse + 外层 RRF 融两源）；意图路由 Tier2 用 mean-of-top-K 投票（非 sum）避免大多样化 zone 压制；graph_boost 把知识图谱关系证据注入重排。</div>
+
+<h3>第 6 层 · 多模态层（Multimedia）</h3>
+<p class="sub">职责：音视频转写、图表抽取、视觉搜索。</p>
+<table>
+  <tr><th>组件</th><th>文件</th><th>说明</th></tr>
+  <tr><td>ASR 转写</td><td><code>services/media/asr.py</code>, <code>transcriber.py</code></td><td>WhisperX large-v3，幻觉三阈值，ffprobe→ffmpeg 16kHz mono</td></tr>
+  <tr><td>说话人分离</td><td><code>asr.py</code></td><td>pyannote，<code>media_diarization_enabled</code>+<code>HF_TOKEN</code>，CPU 自动关</td></tr>
+  <tr><td>OCR fallback</td><td><code>media/frames.py</code>, <code>media/ocr.py</code></td><td>无音频视频抽关键帧+SSIM 去重+PaddleOCR/EasyOCR</td></tr>
+  <tr><td>Figure 抽取</td><td><code>services/parsing/figure_extractor.py</code></td><td>Build 55 R-IMG-G01..G05，pypdfium2 渲染+caption 关联+确定性 figure_asset_id</td></tr>
+  <tr><td>HLS 打包</td><td><code>services/media/packager.py</code></td><td>h264_nvenc/libx264 回退</td></tr>
+  <tr><td>媒体 RBAC</td><td><code>ekp-api/src/lib/media-access.ts</code></td><td>clip zone_id 从父 asset 反范式化，null zone 默认拒绝</td></tr>
+  <tr><td>Media job lane</td><td><code>media_job_consumer.py</code>, <code>events.ts</code></td><td>transcribe/transcode/frames 三事件，max_poll_interval≥ffmpeg 超时</td></tr>
+</table>
+<div class="feat"><span class="tag ekp">ekp 特色</span> figure 抽取闭环（抽取→索引→检索 join 签名缩略图）；幻觉防护三阈值 + filler 段丢弃触发 OCR fallback；GPU media-worker 独立 k8s deployment（<code>EKP_AI_ROLE=media-worker</code>）。</div>
+
+<h3>第 7 层 · 应用 / BFF 层（Backend-for-Frontend）</h3>
+<p class="sub">职责：聚合后端能力，对前端暴露统一 REST/SSE，处理鉴权、RBAC 装配、缓存。</p>
+<table>
+  <tr><th>组件</th><th>文件</th><th>说明</th></tr>
+  <tr><td>路由聚合</td><td><code>modules/*.ts</code>, <code>routes/*.routes.ts</code></td><td>~40 模块（search/documents/ontology/tags/media/community/conversations/config/audit…）</td></tr>
+  <tr><td>Search 代理</td><td><code>services/search.service.ts</code></td><td>装配 userZones+RBAC→调 ekp-ai→缓存→figure join</td></tr>
+  <tr><td>RAG 流式</td><td><code>search.service.ts</code></td><td>SSE streamAnswer，复播 routing_decided/concepts_resolved</td></tr>
+  <tr><td>Conversations</td><td><code>conversations.routes.ts</code></td><td>文档级/搜索级两个 surface，限流+并发守卫</td></tr>
+  <tr><td>社区写直连/读代理</td><td><code>clients/community-search.client.ts</code></td><td>写直连 OS，读代理 ekp-ai</td></tr>
+  <tr><td>JWT 中间件</td><td><code>middleware/jwt-auth.ts</code></td><td>bearerAuth 接受 JWT 或 <code>ekp_pat_*</code> PAT</td></tr>
+  <tr><td>前端</td><td><code>ekp-ui/</code></td><td>Vite+React+TanStack Router+Mantine+Lingui i18n</td></tr>
+</table>
+<div class="feat"><span class="tag ekp">ekp 特色</span> BFF 是 RBAC 装配咽喉——<code>contentZones</code>/<code>zone_classifications</code>/<code>graph_zone_ids</code> 三套 scope 在此分轨注入（搜索 content scope 加 <code>__everyone__</code>，routing/graph scope 不加），P0 fix 防路由收窄后被重新扩大。</div>
+
+<h3>第 8 层 · 治理层（Governance: RBAC / Ontology / Config / Audit）</h3>
+<p class="sub">职责：贯穿所有层的横切治理——谁能看什么、知识如何结构化、配置如何治理、操作如何审计。</p>
+<table>
+  <tr><th>子域</th><th>文件</th><th>说明</th></tr>
+  <tr><td>RBAC 三维模型</td><td><code>types/rbac.ts</code>, <code>lib/rbac-classification.ts</code></td><td>system role × zone role × classification level(1/2/3)</td></tr>
+  <tr><td>文档可见性</td><td><code>lib/document-access.ts</code></td><td>admin 仅 metadata，confidential 仅 author+manager+reviewer</td></tr>
+  <tr><td>本体/知识图谱</td><td><code>concept_extraction.py</code>, <code>ontology_serde/serializer.py</code>, <code>graph_boost.py</code></td><td>concept+relationship(8种)+property，SKOS export/import 版本化</td></tr>
+  <tr><td>Tag 体系</td><td><code>tag_extraction.py</code>, <code>tag_projection_consumer.py</code></td><td>tag 投影 OS，<code>tag.changed</code> 重写 tag_labels</td></tr>
+  <tr><td>配置治理</td><td><code>config/manifest.ts</code>, <code>services/config.service.ts</code></td><td>单一真相源 manifest，platform_config 表，热推 ekp-ai，boot reconcile</td></tr>
+  <tr><td>审计</td><td><code>modules/audit-log.ts</code>, <code>platform-config.repository.ts</code></td><td>AuditEntry，配置变更/角色/生命周期/去重/AI 采纳全覆盖</td></tr>
+  <tr><td>服务间鉴权</td><td><code>ekp-ai/app/core/auth.py</code></td><td><code>verify_service_token</code> hmac 比对 X-Service-Token</td></tr>
+</table>
+<div class="feat"><span class="tag ekp">ekp 特色</span> <b>三维授权</b>（system role × zone role × classification level）而非单一角色；<b>配置单一真相源</b> manifest（env-as-seed 退役，所有键 manifest 可改、热推、boot 校验）；ontology 的 SME validator 流程（write-once 建议表 + apply-back 规范化表）。</div>
+
+<h3>第 9 层 · 基础设施与可观测层（Infra & Observability）</h3>
+<p class="sub">职责：部署、日志、健康、弹性。</p>
+<table>
+  <tr><th>子域</th><th>文件</th><th>说明</th></tr>
+  <tr><td>结构化日志</td><td><code>core/logging.py</code>, <code>app-logger.ts</code></td><td>JSONFormatter，SecretRedactionFilter，pino+AsyncLocalStorage</td></tr>
+  <tr><td>外部调用日志</td><td><code>core/ext_log.py</code></td><td><code>ext.call</code> 行，target=os/milvus/llm/reranker/embed/kafka，慢调用 500ms 升 WARN</td></tr>
+  <tr><td>请求关联</td><td><code>request_logging.py</code></td><td>x-request-id 透传，kafka_message_scope 绑 document_id</td></tr>
+  <tr><td>健康探针</td><td><code>api/health.py</code>, <code>routes/health.routes.ts</code></td><td>ekp-ai ready=embedding+Milvus；ekp-api ready=DB+Kafka 硬依赖</td></tr>
+  <tr><td>重试/DLQ</td><td><code>document_consumer.py</code>, <code>opensearch_reindex_task.py</code></td><td>3 次 backoff[1,2,4]，终结错误直入 DLQ，reindex 5 次入 dead+审计</td></tr>
+  <tr><td>熔断</td><td><code>core/circuit_breaker.py</code></td><td>连续失败阈值熔断冷却+半开探测</td></tr>
+  <tr><td>LLM 遥测</td><td><code>ext_log.py</code></td><td><code>llm.usage</code> Kafka 事件，token 计量</td></tr>
+  <tr><td>部署形态</td><td><code>docker-compose.yml</code>, <code>k8s/media-worker-deployment.yaml</code></td><td>dev 全依赖单容器 / prod 加密码鉴权 / k8s 专用 media-worker GPU</td></tr>
+</table>
+<div class="feat"><span class="tag ekp">ekp 特色</span> <code>ext.call</code> 统一外部调用可观测面（含流式 async-gen 计时）；kafka_message_scope 把 request_id 绑到消息消费链路；Kafka 作为 ekp-api <b>硬依赖</b>就绪探针（断开 503 防上传黑洞）。</div>
+
+<!-- ===================== 标配 vs 特色 ===================== -->
+<h2><span class="ln">4</span>标配 vs ekp 特色 一览</h2>
+<table>
+  <tr><th>能力</th><th>标配</th><th>ekp 特色</th></tr>
+  <tr><td>接入</td><td>多源上传+连接器</td><td>claim-check 解耦；reference_only 连接器</td></tr>
+  <tr><td>解析</td><td>多格式+OCR</td><td>三 lane 隔离(small/large/media)；hash 门跳过重嵌</td></tr>
+  <tr><td>富化</td><td>切块+嵌入+标签+摘要</td><td>sheet dense-reduction；concept_resolver 双通道</td></tr>
+  <tr><td>存储</td><td>关系+向量+全文+对象+缓存</td><td><b>RBAC 字段下沉向量库</b>，召回时 filter</td></tr>
+  <tr><td>检索</td><td>hybrid+reranker+RAG</td><td>双层 RRF；Tier2 mean-of-top-K 路由；graph_boost 关系证据注入</td></tr>
+  <tr><td>多模态</td><td>ASR</td><td>figure 抽取闭环；幻觉三阈值+OCR fallback；GPU media-worker 独立部署</td></tr>
+  <tr><td>BFF</td><td>聚合+JWT</td><td><b>三轨 RBAC scope 分轨注入</b>（content/routing/graph）</td></tr>
+  <tr><td>治理</td><td>RBAC+审计+配置</td><td>三维授权(system×zone×class)；配置单一真相源 manifest 热推；ontology SME validator</td></tr>
+  <tr><td>可观测</td><td>日志+健康+重试</td><td>ext.call 统一外部调用面；kafka_message_scope 链路关联；Kafka 硬依赖就绪探针</td></tr>
+</table>
+
+<div class="insight">
+  <div class="ih">★ 如果只能记 ekp 架构的一个特征</div>
+  <p style="margin:6px 0"><b>RBAC 渗透</b>。它不是某一层的功能，而是从 BFF 装配 scope（第7层）→ 下推到召回 filter（第4/5层）→ 渗入向量库 schema 字段（第4层）→ 连 clip 都继承父 asset 的 zone_id（第6层）。这条"安全纵深"链是 ekp 区别于"检索后过滤"型知识库的核心设计，也解释了为什么 zone_id 空值会引发跨层故障（空 zone_id 在 Public 分支绕过 zone filter → 混入召回 → Joi 在 BFF 层拒绝）——一个数据质量问题沿 RBAC 渗透链反向放大成全链路故障。</p>
+</div>
+
+<div class="footer">
+  ekp 项目标准知识库分层架构拆解 · 基于 Build 59 真实代码
+</div>
+
+</div>
+</body>
+</html>
