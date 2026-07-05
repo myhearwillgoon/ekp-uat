@@ -3,10 +3,10 @@ name: ekp-uat-9layer
 description: Run the 9-layer architecture UAT against an ekp (Enterprise Knowledge Platform) deployment using playwright MCP — L1 Connector → L9 Infra, each layer with assertions + ASCII block diagram, plus a synthesis round. Re-verify the knowledge base the same way every time.
 argument-hint: [loop|single|synth]
 metadata:
-  version: 1.0.0
+  version: 1.1.0
   license: MIT
   author: ekp-uat
-  last_updated: 2026-07-01
+  last_updated: 2026-07-05
   status: published
 ---
 
@@ -29,8 +29,9 @@ All paths/hostnames are parameterized so the skill is portable. Defaults suit a 
 **Baseline architecture diagram:** `architecture/ekp-architecture.html` (vendored in this skill; Build 59, 9 layers + 2 mainlines: RBAC 渗透 / 双平面事件驱动).
 
 ## Inputs
-- **Auth state**: `${EKP_AUTH_STATE}` (playwright storage-state, httpOnly cookie model). If expired → 401 → stop and ask user to re-login in the headed window.
+- **Auth state**: `${EKP_AUTH_STATE}` (playwright storage-state, httpOnly cookie model). If expired → 401 → auto-login fallback (see Bootstrap step 3).
 - **Account**: an ekp eval account with role `knowledge_creator` (NOT system admin). Audit/Admin Config/ingestion-monitor are inaccessible — record as ⚠️, never FAIL.
+- **Credentials**: check project memory or env vars first. If not found, ask user for account + password.
 - **Argument**: `loop` = self-advancing 12m cron loop (state file driven); `single` = run one layer from state file; `synth` = synthesis round only. Default `single`.
 
 ## When NOT to use
@@ -55,9 +56,14 @@ All paths/hostnames are parameterized so the skill is portable. Defaults suit a 
 
 ## Bootstrap (run once before any layer)
 1. Confirm `mcp__playwright__browser_*` tools are loaded. Register playwright MCP with `--storage-state ${EKP_AUTH_STATE} --ignore-https-errors` (headed mode for first login so the session persists; the rotating-JWT itself lives in SPA memory, storage-state just carries the httpOnly cookie).
-2. `browser_navigate ${EKP_HOST}/` → `browser_snapshot` → confirm home renders with username (auth valid). On 401/redirect-to-login: stop, ask user to re-login headed.
-3. Ensure report file exists (`${EKP_UAT_OUT}/report.md`) with header: title, architecture source path, 9-layer list, 2 mainlines, run timestamps.
-4. Ensure state file exists (`${EKP_UAT_OUT}/loop-state.json`), default `{"layer":1,"phase":"todo"}`.
+2. `browser_navigate ${EKP_HOST}/` → `browser_snapshot` → confirm home renders with username (auth valid).
+3. **On 401/redirect-to-login → Auto-login fallback**:
+   a. Check project memory / env vars for credentials (account + password).
+   b. If found → `browser_fill_form` with email + password → click Sign In → `browser_wait_for` 3s → `browser_snapshot` confirm username visible.
+   c. If NOT found → **ask user**: "请提供 ekp 登录账号和密码（或手动在 headed 浏览器中登录后告知我）".
+   d. After login succeeds → optionally save cookies to `${EKP_AUTH_STATE}` via playwright storageState for future sessions.
+4. Ensure report file exists (`${EKP_UAT_OUT}/report.md`) with header: title, architecture source path, 9-layer list, 2 mainlines, run timestamps.
+5. Ensure state file exists (`${EKP_UAT_OUT}/loop-state.json`), default `{"layer":1,"phase":"todo"}`.
 
 ### Auth model (critical — read before testing)
 httpOnly cookie → `POST /api/v1/auth/refresh` → in-memory rotating JWT (sub-1h TTL). localStorage only holds `ekp.hasSession=1`; **no token in localStorage**. Therefore:
@@ -71,9 +77,22 @@ httpOnly cookie → `POST /api/v1/auth/refresh` → in-memory rotating JWT (sub-
 
 For each layer: navigate, probe UI + API + network, record ✅/❌/⚠️ with evidence, append section to report, save screenshot, advance state. Time-box each layer ≤11min (9min soft timeout → save `doing`, resume next tick).
 
+### Assertion failure handling (hard rule)
+- **断言失败 → 记 ❌ + 证据 + 继续下一断言**。不要停下来。
+- **整层全 ❌ → 记 ❌ 表 + 截图 + 继续下一层**。在 synthesis 中标注 "layer N: all assertions failed, possible deployment regression"。
+- **唯一需要停下来的情况**：auth 过期（401 on SPA page load + auto-login fallback 失败）或 playwright MCP 不可用。
+- **截图失败 → 重试一次 → 仍然失败则记 "screenshot: FAILED" 并继续**。
+
+### Baseline drift detection (hard rule)
+每层 Assert 阶段，如果实际观察与下方"已知缺陷基线"描述不符：
+1. 记录为 `⚠️ BASELINE-DRIFT`（不是 ✅ 也不是 ❌）
+2. 在证据列写明：**预期**: `<基线描述>` → **实际**: `<观察值>`
+3. 在 synthesis 的 "基线漂移汇总" 表中集中展示
+4. **不要自行判断基线是否"正确"**——只记录差异，让报告读者决策
+
 ### L1 · 接入 / Connector (Ingestion Front Door)
-- **Probe**: ① UI upload via `/knowledge/:zoneId` Upload dialog → observe `POST /api/v1/documents/upload` returns 201 + docId. ② Knowledge list shows `source=kmverse` docs (KMVerse connector) → `GET /api/v1/connectors`. ③ Agent/MCP entry: `browser_evaluate` fetch `/agent/v1/search`, `/mcp/v1` (expect 405 if nginx-blocked). ④ `GET /documents/processing-stages` shows pending→processing.
-- **Assert**: upload 201 + docId; KMVerse docs visible; processing-stages transitions; agent entry status recorded.
+- **Probe**: ① UI upload via `/knowledge/:zoneId` Upload dialog → observe `POST /api/v1/documents/upload` returns 201 + docId. ② Knowledge list shows docs with source field → `GET /api/v1/connectors` (note: source may show a uniform label regardless of actual connector — record observed values). ③ Agent/MCP entry: `browser_evaluate` fetch `/agent/v1/search`, `/mcp/v1` (baseline: SPA fallback HTML 200 or nginx 405 — either means no real API; record actual response type). ④ `GET /documents/processing-stages` shows pending→processing.
+- **Assert**: upload 201 + docId; docs visible with source values recorded; processing-stages transitions; agent entry status recorded (SPA fallback / 405 / real API).
 - **Diagram**:
 ```
 [HTTP上传/KMVerse/Web/Agent] → 上传网关(busboy→MinIO) → documents表(pending) → Kafka(document.ingest.*)
@@ -104,8 +123,8 @@ For each layer: navigate, probe UI + API + network, record ✅/❌/⚠️ with e
 ```
 
 ### L5 · 检索 / 召回 (Retrieval)
-- **Probe**: ① global `/search` labeled **Hybrid Search**. ② exact anchor + Chinese semantic (anchor doc must rank #1). ③ **cross-language** (English query → Chinese doc) — regress D2. ④ **CONCEPTS facet** + `Knowledge Graph bridged zones` banner. ⑤ Ask AI / `POST /documents/:id/conversations/turn` SSE — `browser_network_requests` sees `text/event-stream`. ⑥ intent routing (different queries trigger zone/boost/multi).
-- **Assert**: Hybrid label present; anchor #1; Chinese semantic #1; cross-language status (D2); SSE streams tokens; concepts facet non-empty.
+- **Probe**: ① global `/search` labeled **Hybrid Search**. ② exact anchor + Chinese semantic (anchor doc must rank #1). ③ **cross-language** (English query → Chinese doc) — baseline: DEGRADED, recall works but ranking suboptimal (Chinese doc appears but not #1). Record rank position. ④ **CONCEPTS facet** + `Knowledge Graph bridged zones` banner. ⑤ Ask AI / `POST /documents/:id/conversations/turn` SSE — `browser_network_requests` sees `text/event-stream`. ⑥ intent routing (different queries trigger zone/boost/multi).
+- **Assert**: Hybrid label present; anchor #1; Chinese semantic #1; cross-language rank recorded (D2); SSE streams tokens; concepts facet non-empty.
 - **Diagram**:
 ```
 [query]→embed→{Milvus hybrid(内RRF) ‖ OpenSearch BM25}→外RRF(k=60)→去重→hydrate→graph_boost→concept_match→rerank→top_k + RAG SSE
@@ -148,13 +167,15 @@ ext.call日志(500ms→WARN) │ request_id/kafka_scope关联 │ health(DB+Kafk
 ## Synthesis round (layer > 9)
 1. Tally ✅/❌/⚠️ across L1–L9 into a matrix.
 2. **Known-defect regression table** — compare each against baseline below:
-   - **D1** (tags/ontology extraction): baseline = OVERTURNED. Extraction SUCCEEDS (tags+concepts in `pending-review` pool at `/documents/:id/ai-suggestions/pending`), just not mounted to read-only view. Real residual = DOMAIN/AUDIENCE/USE_CASE three-dim enrichment missing. Verify still true.
-   - **D2** (cross-language recall): baseline = PERSISTS. English query doesn't recall Chinese doc (embeddings don't cross zh/en, BM25 keyword-dominated). Verify.
-   - **D3** (video Failed): baseline = PERSISTS. MP4×2+WEBM×3 Failed; audio WAV ASR works. Verify.
-   - **N1** Agent/MCP `/agent/v1` `/mcp/v1` nginx 405. **N2** RAG answer language mismatch (zh query → en answer). **N3** over-permission silent redirect (not 403). **N4** readiness Redis/OpenSearch `not_configured` (services actually up). **N5** liveness needs auth 401. **N6** Office formats no sample.
-3. List architecture-vs-deployment deviations.
-4. Draw overview block diagram (9 layers + 2 mainlines).
-5. Set state `{"layer":10,"phase":"done"}`. If running in `loop` mode → `CronDelete` the loop job. **State change alone does NOT stop the cron** — an escalated `/loop` keeps firing until you explicitly `CronDelete` the job ID. Always confirm via `CronList` that no job remains.
+   - **D1** (tags/ontology extraction): baseline = PERSISTS-PARTIAL. Extraction may succeed (tags+concepts in `pending-review` pool) OR edit page may show no pending suggestions. Read-only detail panel shows `-` for Tags/Ontology/Domain/Audience/Use case. Verify current state.
+   - **D2** (cross-language recall): baseline = DEGRADED. Cross-language recall partially works (EN→ZH recalls at lower rank, ZH→EN recalls docs in other language). Not fully broken, but ranking suboptimal. Verify current ranking.
+   - **D3** (video Failed): baseline = PERSISTS. MP4/WEBM Failed; audio WAV ASR works. Verify.
+   - **N1** Agent/MCP `/agent/v1` `/mcp/v1`: baseline = SPA-FALLBACK. Returns 200 + SPA HTML (nginx fallback to SPA), NOT a real API endpoint. Previously was nginx 405. Verify current behavior.
+   - **N2** RAG answer language mismatch (zh query → en answer). **N3** over-permission silent redirect (not 403). **N4** readiness Redis/OpenSearch `not_configured` (services actually up). **N5** liveness needs auth 401. **N6** Office formats no sample.
+3. **Baseline drift summary** — collect all `BASELINE-DRIFT` markers from L1-L9 into a table: `| 层 | 断言 | 基线预期 | 实际观察 | 影响 |`.
+4. List architecture-vs-deployment deviations.
+5. Draw overview block diagram (9 layers + 2 mainlines).
+6. Set state `{"layer":10,"phase":"done"}`. If running in `loop` mode → `CronDelete` the loop job. **State change alone does NOT stop the cron** — an escalated `/loop` keeps firing until you explicitly `CronDelete` the job ID. Always confirm via `CronList` that no job remains.
 
 ---
 
@@ -182,7 +203,7 @@ Input: `single` with `loop-state.json` = `{"layer":1,"phase":"todo"}`. Run L1 �
 |---|---|---|---|
 | UI upload | POST /api/v1/documents/upload → 201+docId | ✅ | docId 8db5df28… |
 | KMVerse docs | list shows source=kmverse | ✅ | GET /api/v1/connectors 200 |
-| Agent/MCP entry | /agent/v1 method-typed | ❌ | POST → 405 nginx |
+| Agent/MCP entry | /agent/v1 method-typed | ❌ | POST → 200 SPA HTML fallback (no real API) |
 | processing-stages | pending→processing | ✅ | stage transition observed |
 
 \`\`\`
@@ -195,7 +216,7 @@ State advances to `{"layer":2,"phase":"todo"}`.
 ## Test (Step 6 — verify the skill works)
 1. **Single-layer repro**: set `loop-state.json` = `{"layer":1,"phase":"todo"}`, run `single`. **Pass**: `report.md` gains an L1 section with table + diagram + screenshot ref; state advances to layer 2.
 2. **Synthesis round**: set `loop-state.json` = `{"layer":10,"phase":"todo"}`, run `synth`. **Pass**: synthesis section written with 9-layer matrix + D1/D2/D3 regression + overview diagram; state = `{"layer":10,"phase":"done"}`; `CronList` empty.
-3. **Baseline vs baseline**: a re-run against a pinned ekp deployment reproduces the known-defect regression table (D1 overturned, D2/D3 persist) — fidelity holds.
+3. **Baseline vs baseline**: a re-run against a pinned ekp deployment reproduces the known-defect regression table (D1 persists-partial, D2 degraded, D3 persists) — fidelity holds.
 
 ## Verification (how to confirm the run succeeded)
 - Report has 9 layer sections + synthesis, each with table + diagram + screenshot ref.

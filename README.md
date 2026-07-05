@@ -36,7 +36,13 @@ Then restart Claude Code. The skill appears as `ekp-uat-9layer` (invoke via `/ek
 ## Modes
 - `single` (default) — run one layer from `loop-state.json`, advance state. Resumable.
 - `loop` — self-advancing 12-min cron iterator (state file driven); runs all 9 + synthesis in ~2h, then `CronDelete`.
-- `synth` — synthesis round only (tally + defect regression + overview diagram).
+- `synth` — synthesis round only (tally + defect regression + baseline drift summary + overview diagram).
+
+## v1.1.0 changes (2026-07-05)
+- **Auto-login fallback**: Bootstrap now checks project memory for credentials → auto-fills login form → asks user only if no credentials found.
+- **Assertion failure handling (hard rule)**: failed assertions record ❌ and continue; only auth expiry or MCP unavailability stops execution.
+- **Baseline drift detection (hard rule)**: observations that differ from baselines are recorded as `⚠️ BASELINE-DRIFT` with expected-vs-actual evidence, summarized in synthesis.
+- **Updated baselines**: D1 (PERSISTS-PARTIAL), D2 (DEGRADED — cross-language recall works but ranking suboptimal), N1 (SPA-FALLBACK instead of nginx 405).
 
 ## Verification
 A successful run leaves: `out/report.md` with 9 layer sections + synthesis (each table + diagram + screenshot ref); `out/loop-state.json` = `{"layer":10,"phase":"done"}`; ≥9 screenshots; `CronList` empty. See the `## Verification` and `## Test` sections in the SKILL.md.
